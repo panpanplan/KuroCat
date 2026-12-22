@@ -12,6 +12,7 @@
 #include "InputEngine.hpp"
 #include "../../shared/Gamepad.hpp"
 #include "../../shared/OutlineColor.hpp"
+#include "../../shared/PetOpacity.hpp"
 #include "../../shared/SkinSwap.hpp"
 #include "../../shared/HuntDizzy.hpp"
 
@@ -77,6 +78,7 @@ struct CatSettings {
     float rotationDeg = 0.0f; // -180..180 degrees
     bool whiteOutline = true;
     std::string outlineColor = kuro_outline::kDefaultHex;
+    int petOpacity = kuro_opacity::kDefaultPct; // 20..100, whole-pet window opacity (100 = opaque)
     bool enableAnger = true;
     bool enableDragAnimation = true;
     int language = UI_LANG_ZH; // persisted as "Language"; "LanguageEnglish" kept for older builds
@@ -186,6 +188,7 @@ struct CatSettings {
             }
             outlineColor = kuro_outline::normalizeHex(raw);
         }
+        petOpacity = kuro_opacity::clampPct(static_cast<int>(readDword(L"PetOpacity", kuro_opacity::kDefaultPct)));
         enableAnger      = readDword(L"EnableAnger", 1) != 0;
         enableDragAnimation = readDword(L"EnableDragAnimation", 1) != 0;
         {
@@ -305,6 +308,7 @@ struct CatSettings {
             std::wstring ocW(norm.begin(), norm.end());
             RegSetValueExW(hKey, L"OutlineColor", 0, REG_SZ, (const BYTE*)ocW.c_str(), (DWORD)((ocW.size() + 1) * sizeof(wchar_t)));
         }
+        writeDword(L"PetOpacity", static_cast<DWORD>(kuro_opacity::clampPct(petOpacity)));
         writeDword(L"EnableAnger", enableAnger ? 1 : 0);
         writeDword(L"EnableDragAnimation", enableDragAnimation ? 1 : 0);
         writeDword(L"Language", (DWORD)kuro_i18n::clampLanguage(language));

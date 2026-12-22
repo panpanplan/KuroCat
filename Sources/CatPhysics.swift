@@ -316,6 +316,15 @@ final class CatSettings {
             UserDefaults.standard.set(norm, forKey: "KuroCat.OutlineColor")
         }
     }
+    /// Whole-pet opacity percentage, 20...100 (100 = fully opaque, default).
+    /// Mirrors shared/PetOpacity.hpp (Windows / Linux).
+    var petOpacity: Int {
+        didSet {
+            let clamped = min(100, max(20, petOpacity))
+            if petOpacity != clamped { petOpacity = clamped; return }
+            UserDefaults.standard.set(clamped, forKey: "KuroCat.PetOpacity")
+        }
+    }
     /// Fast-typing angry expression toggle (optional in Settings)
     var enableAnger: Bool {
         didSet { UserDefaults.standard.set(enableAnger, forKey: "KuroCat.EnableAnger") }
@@ -443,6 +452,7 @@ final class CatSettings {
         rotationDeg = CGFloat(d.object(forKey: "KuroCat.RotationDeg") as? Double ?? 0.0)
         whiteOutline = d.object(forKey: "KuroCat.WhiteOutline") as? Bool ?? true
         outlineColor = OutlineColor.normalizeHex(d.string(forKey: "KuroCat.OutlineColor"))
+        petOpacity = min(100, max(20, d.object(forKey: "KuroCat.PetOpacity") as? Int ?? 100))
         enableAnger = d.object(forKey: "KuroCat.EnableAnger") as? Bool ?? true
         enableDragAnimation = d.object(forKey: "KuroCat.EnableDragAnimation") as? Bool ?? true
         language = d.string(forKey: "KuroCat.Language") ?? "zh"
