@@ -191,6 +191,7 @@ struct RenderedPoseSnapshot {
     bool whiteOutline = true;
     uint32_t outlineColorRgb = 0xFFFFFFu;
     int rotationDeg10 = 0;
+    int petOpacityPct = 100;
     bool isEditMode = false;
     bool showKeyOverlay = false;
     bool showStats = false;
@@ -225,6 +226,7 @@ struct RenderedPoseSnapshot {
                tabletMode == o.tabletMode && obsCaptureMode == o.obsCaptureMode &&
                flipHorizontal == o.flipHorizontal && whiteOutline == o.whiteOutline &&
                outlineColorRgb == o.outlineColorRgb && rotationDeg10 == o.rotationDeg10 &&
+               petOpacityPct == o.petOpacityPct &&
                isEditMode == o.isEditMode && showKeyOverlay == o.showKeyOverlay &&
                showStats == o.showStats && language == o.language &&
                passwordFieldFocused == o.passwordFieldFocused &&
@@ -4151,6 +4153,8 @@ enum CtrlId : int {
     ID_PURR_MODE_COMBO,
     ID_SOUND_VOLUME_SLIDER,
     ID_SOUND_VOLUME_VAL,
+    ID_PET_OPACITY_SLIDER,
+    ID_PET_OPACITY_VAL,
     ID_CHK_TOPMOST,
     ID_CHK_AUTOHIDE_FS,
     ID_CHK_AUTO_HEADPHONES,
@@ -4343,6 +4347,14 @@ void rebuildCombosAndSync(AppState& app) {
     swprintf_s(vBuf, L"%d%%", soundVol);
     SetWindowTextW(GetDlgItem(hwnd, ID_SOUND_VOLUME_VAL), vBuf);
 
+    // Pet opacity slider
+    int petOp = kuro_opacity::clampPct(app.settings.petOpacity);
+    HWND opSl = GetDlgItem(hwnd, ID_PET_OPACITY_SLIDER);
+    kuro_slider::setPos(opSl, petOp);
+    wchar_t opBuf[32] = {};
+    swprintf_s(opBuf, L"%d%%", petOp);
+    SetWindowTextW(GetDlgItem(hwnd, ID_PET_OPACITY_VAL), opBuf);
+
     auto setChk = [&](int id, bool v) {
         if (HWND h = GetDlgItem(hwnd, id)) SendMessageW(h, BM_SETCHECK, v ? BST_CHECKED : BST_UNCHECKED, 0);
     };
@@ -4433,7 +4445,7 @@ void switchSettingsTab(AppState& app, int tab) {
         const float k = app.settingsScale > 0.1f ? app.settingsScale : 1.0f;
         auto px = [&](int v) { return (int)std::lround(v * k); };
         const int targetClientW = px(520);
-        const int targetClientH = px(showDetails ? 706 : 536);
+        const int targetClientH = px(showDetails ? 706 : 570);
         RECT curClient = {};
         GetClientRect(win, &curClient);
         if (curClient.right != targetClientW || curClient.bottom != targetClientH) {
@@ -4706,6 +4718,13 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                     if (app->settings.keySoundProfile != 0) app->keySound.preview();
                     else if (app->settings.purrMode != 0) app->keySound.previewPurr();
                 }
+            } else if (id == settings_ui::ID_PET_OPACITY_SLIDER) {
+                app->settings.petOpacity = kuro_opacity::clampPct(cur);
+                app->settings.saveToRegistry();
+                app->forceRedraw = true;
+                wchar_t buf[32] = {};
+                swprintf_s(buf, L"%d%%", app->settings.petOpacity);
+                SetWindowTextW(GetDlgItem(hwnd, settings_ui::ID_PET_OPACITY_VAL), buf);
             }
             return 0;
         }
@@ -5284,7 +5303,7 @@ void showSettingsWindow(AppState& app) {
     float dpiScale = GetDeviceCaps(screen, LOGPIXELSY) / 96.0f;
     ReleaseDC(nullptr, screen);
 
-    const int W = 520, H = 536;
+    const int W = 520, H = 570;
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
     RECT frameRc = { 0, 0, 0, 0 };
     AdjustWindowRectEx(&frameRc, style, FALSE, 0);
@@ -5369,7 +5388,7 @@ void showSettingsWindow(AppState& app) {
     int y = 0;
     auto mid = [&](int h) { return y + (24 - h) / 2; };
 
-    // --- Tab 0: Appearance & Sound (10 compact rows) ---
+    // --- Tab 0: Appearance & Sound (11 compact rows) ---
     {
         constexpr int dy = 34;
         const int xL = 36, xC = 120, xR = 264;
@@ -5451,6 +5470,13 @@ void showSettingsWindow(AppState& app) {
         HWND volSb = addTabCtrl(0, kuro_slider::kClass, L"", WS_TABSTOP, 280, mid(18), 152, 18, ID_SOUND_VOLUME_SLIDER);
         kuro_slider::setRange(volSb, 0, 100);
         addTabCtrl(0, L"STATIC", L"60%", SS_RIGHT, 438, mid(20), 46, 20, ID_SOUND_VOLUME_VAL);
+        y += dy;
+
+        // 10. Pet Opacity (whole window, 20%..100%)
+        addTabCtrl(0, L"STATIC", tr(L"\u900F\u660E\u5EA6", L"Opacity", L"\u041F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u043E\u0441\u0442\u044C"), SS_LEFT, xL, mid(20), 80, 20, 0);
+        HWND opSb = addTabCtrl(0, kuro_slider::kClass, L"", WS_TABSTOP, xC, mid(18), 228, 18, ID_PET_OPACITY_SLIDER);
+        kuro_slider::setRange(opSb, kuro_opacity::kMinPct, kuro_opacity::kMaxPct);
+        addTabCtrl(0, L"STATIC", L"100%", SS_RIGHT, 354, mid(20), 44, 20, ID_PET_OPACITY_VAL);
     }
 
     // --- Tab 1: Interaction & System (Core + Collapsible Animation & Bubble Details) ---
@@ -6627,6 +6653,7 @@ void tickAndRender(AppState& app) {
     curPose.whiteOutline = app.settings.whiteOutline;
     curPose.outlineColorRgb = kuro_outline::rgb24OrDefault(app.settings.outlineColor);
     curPose.rotationDeg10 = (int)std::lround(app.settings.rotationDeg * 10.0f);
+    curPose.petOpacityPct = kuro_opacity::clampPct(app.settings.petOpacity);
     curPose.isEditMode = app.settings.isEditMode;
     curPose.showKeyOverlay = app.settings.showKeyBadges;
     curPose.showStats = app.settings.showMouseBadges;
@@ -6743,7 +6770,7 @@ void tickAndRender(AppState& app) {
         POINT ptSrc = { 0, 0 };
         BLENDFUNCTION blend = {};
         blend.BlendOp = AC_SRC_OVER;
-        blend.SourceConstantAlpha = 255;
+        blend.SourceConstantAlpha = static_cast<BYTE>(kuro_opacity::toAlphaByte(app.settings.petOpacity));
         blend.AlphaFormat = AC_SRC_ALPHA;
 
         HDC screenDC = GetDC(nullptr);

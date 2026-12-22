@@ -98,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if resolveDuplicateRunningCopies() { return }
 
         overlayWindow = OverlayWindow()
+        applyPetOpacity()
         overlayWindow.orderFrontRegardless()
         let outsideClickMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: outsideClickMask, handler: { [weak self] _ in
@@ -420,13 +421,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let fullscreenCheckQueue = DispatchQueue(label: "com.kurocat.fullscreen-check", qos: .utility)
     private var fullscreenCheckInFlight = false
 
+    /// Applies the user's whole-pet opacity to the overlay window. A fullscreen auto-hide always wins (alpha 0).
+    private func applyPetOpacity() {
+        let target = hiddenByFullscreen ? 0.0 : Double(min(100, max(20, CatSettings.shared.petOpacity))) / 100.0
+        if abs(overlayWindow.alphaValue - target) > 0.001 {
+            overlayWindow.alphaValue = target
+        }
+    }
+
     private func updateFullscreenAutoHide(now: CFTimeInterval) -> Bool {
         let s = CatSettings.shared
         let obsBg = (s.obsCaptureMode > 0 && s.obsHideDesktop)
         if !s.autoHideFullscreen || obsBg {
             if hiddenByFullscreen {
                 hiddenByFullscreen = false
-                overlayWindow.alphaValue = 1.0
+                applyPetOpacity()
                 lastFrameTime = now
                 overlayWindow.catView.needsDisplay = true
             }
@@ -447,10 +456,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard s.autoHideFullscreen && !obsBg else { return }
                 if fs != self.hiddenByFullscreen {
                     self.hiddenByFullscreen = fs
-                    self.overlayWindow.alphaValue = fs ? 0.0 : 1.0
+                    self.overlayWindow.ignoresMouseEvents = fs
+                    self.applyPetOpacity()
                     if fs {
                         KeySoundEngine.shared.silencePurr()
-                        self.overlayWindow.ignoresMouseEvents = true
                     } else {
                         self.lastFrameTime = CACurrentMediaTime()
                         self.overlayWindow.catView.needsDisplay = true
@@ -1187,6 +1196,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.overlayWindow.applyScale(newScale)
                 self?.wakeToActive()
             }
+            ctrl.onPetOpacityChangedCallback = { [weak self] in
+                self?.applyPetOpacity()
+            }
             ctrl.onResetPoseAndPosition = { [weak self] in
                 self?.overlayWindow.applyScale(1.0)
                 self?.overlayWindow.resetPosition()
@@ -1233,7 +1245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 if !CatSettings.shared.autoHideFullscreen && self.hiddenByFullscreen {
                     self.hiddenByFullscreen = false
-                    self.overlayWindow.alphaValue = 1.0
+                    self.applyPetOpacity()
                     self.wakeToActive(immediateRedraw: true)
                 }
             }

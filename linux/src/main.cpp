@@ -24,6 +24,7 @@
 #include "KeyMap.hpp"
 #include "../../shared/UpdateVerify.hpp"
 #include "../../shared/ObsGaze.hpp"
+#include "../../shared/PetOpacity.hpp"
 #include "../../shared/UiLanguage.hpp"
 #include "InputEngine.hpp"
 #include "CatPhysics.hpp"
@@ -139,6 +140,7 @@ struct LinuxApp {
     GtkWidget* setKeySoundCombo = nullptr;
     GtkWidget* setKeySoundVolume = nullptr;
     GtkWidget* setPurrCombo = nullptr;
+    GtkWidget* setPetOpacitySlider = nullptr;
     GtkWidget* setGamepadCombo = nullptr;
     GtkWidget* setLevelKeyboardChk = nullptr;
     GtkWidget* setTabletCombo = nullptr;
@@ -2420,6 +2422,9 @@ static void refreshSettingsWindow(LinuxApp& app) {
         gtk_widget_set_sensitive(app.setKeySoundVolume,
                                  (app.settings.keySoundProfile != 0 || app.settings.purrMode != 0) ? TRUE : FALSE);
     }
+    if (app.setPetOpacitySlider) {
+        gtk_range_set_value(GTK_RANGE(app.setPetOpacitySlider), kuro_opacity::clampPct(app.settings.petOpacity));
+    }
     if (app.setGamepadCombo) gtk_combo_box_set_active(GTK_COMBO_BOX(app.setGamepadCombo), app.settings.gamepad.mode);
     setChk(app.setLevelKeyboardChk, app.settings.levelKeyboard);
     setChk(app.setTopmostChk, app.settings.alwaysOnTop);
@@ -2467,7 +2472,7 @@ static void showSettingsWindow() {
     GtkWidget* win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(win, "kuro-settings-win");
     gtk_window_set_title(GTK_WINDOW(win), tr("KuroCat 设置", "KuroCat Settings", "Настройки KuroCat"));
-    int defW = 520, defH = 486;
+    int defW = 520, defH = 520;
     GdkRectangle wa = { 0, 0, 1280, 800 };
     if (GdkDisplay* dpy = gdk_display_get_default()) {
         GdkMonitor* mon = gdk_display_get_primary_monitor(dpy);
@@ -2475,7 +2480,7 @@ static void showSettingsWindow() {
         if (mon) {
             gdk_monitor_get_workarea(mon, &wa);
             defW = std::min(520, std::max(360, wa.width - 40));
-            defH = std::min(486, std::max(360, wa.height - 72));
+            defH = std::min(520, std::max(360, wa.height - 72));
         }
     }
     gtk_window_set_default_size(GTK_WINDOW(win), defW, defH);
@@ -2968,6 +2973,21 @@ static void showSettingsWindow() {
             return FALSE;
         }), nullptr);
         gtk_grid_attach(GTK_GRID(g), app.setKeySoundVolume, 1, r++, 2, 1);
+
+        // 9. Pet Opacity (whole pet, 20%..100%)
+        gtk_grid_attach(GTK_GRID(g), leftLabel(tr("透明度", "Opacity", "Прозрачность")), 0, r, 1, 1);
+        app.setPetOpacitySlider = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, kuro_opacity::kMinPct, kuro_opacity::kMaxPct, 1.0);
+        gtk_scale_set_value_pos(GTK_SCALE(app.setPetOpacitySlider), GTK_POS_RIGHT);
+        gtk_widget_set_hexpand(app.setPetOpacitySlider, TRUE);
+        g_signal_connect(app.setPetOpacitySlider, "value-changed", G_CALLBACK(+[](GtkRange* range, gpointer) {
+            if (g_app->settingsUpdating) return;
+            int pct = kuro_opacity::clampPct((int)std::lround(gtk_range_get_value(range)));
+            if (g_app->settings.petOpacity == pct) return;
+            g_app->settings.petOpacity = pct;
+            g_app->settings.save();
+            if (g_app->drawArea) gtk_widget_queue_draw(g_app->drawArea);
+        }), nullptr);
+        gtk_grid_attach(GTK_GRID(g), app.setPetOpacitySlider, 1, r++, 2, 1);
     }
 
     // Tab 1: Interaction & System (Core card + Progressive Disclosure Details card)
@@ -3705,11 +3725,13 @@ static gboolean onDraw(GtkWidget* widget, cairo_t* cr, gpointer) {
     cairo_save(cr);
     cairo_scale(cr, (double)w / CatPhysics::CanvasWidth, (double)h / CatPhysics::CanvasHeight);
     bool usePluginAlpha = g_app && g_app->settings.obsCaptureMode != 2 && g_app->physics.pluginOpacity < 0.995f;
-    if (usePluginAlpha) cairo_push_group(cr);
+    const float petAlpha = (g_app && g_app->settings.obsCaptureMode != 2) ? kuro_opacity::toAlpha(g_app->settings.petOpacity) : 1.0f;
+    bool usePetAlpha = petAlpha < 0.995f;
+    if (usePluginAlpha || usePetAlpha) cairo_push_group(cr);
     CatRenderer::draw(cr, g_app->physics, g_app->settings, activeSkin(*g_app), activeKeyboardSkin(*g_app));
-    if (usePluginAlpha) {
+    if (usePluginAlpha || usePetAlpha) {
         cairo_pop_group_to_source(cr);
-        cairo_paint_with_alpha(cr, std::clamp((double)g_app->physics.pluginOpacity, 0.12, 1.0));
+        cairo_paint_with_alpha(cr, std::clamp((double)(g_app->physics.pluginOpacity * petAlpha), 0.12, 1.0));
     }
     if (g_app && g_app->pluginRuntime.hasActivePlugins() && g_app->pluginRuntime.overlay().hasAnyOverlay) {
         kuro_linux_plugin_ui::drawOverlays(cr, g_app->pluginRuntime.overlay());

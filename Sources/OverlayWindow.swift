@@ -1882,6 +1882,7 @@ final class SkinBatchSheetController: NSObject, NSSearchFieldDelegate {
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     var onSettingsChanged: (() -> Void)?
     var onScaleChanged: ((CGFloat) -> Void)?
+    var onPetOpacityChangedCallback: (() -> Void)?
     var onResetPoseAndPosition: (() -> Void)?
     var onDeleteSkin: ((String) -> Void)?
     var onBatchDeleteSkins: (([String]) -> Bool)?
@@ -1912,6 +1913,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var keySoundSlider: NSSlider?
     private var keySoundValLabel: NSTextField?
     private var purrPopup: NSPopUpButton?
+    private var petOpacitySlider: NSSlider?
+    private var petOpacityValLabel: NSTextField?
 
     private var whiteOutlineSwitch: KuroSwitchControl?
     private var outlineSwatches: [KuroColorSwatchControl] = []
@@ -1991,6 +1994,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         skinPopup = nil; eyePopup = nil; kbPopup = nil
         marqueeSwitch = nil; marqueeModePopup = nil
         keySoundPopup = nil; keySoundSlider = nil; keySoundValLabel = nil; purrPopup = nil
+        petOpacitySlider = nil; petOpacityValLabel = nil
         if let well = outlineColorWell {
             well.deactivate()
             well.target = nil
@@ -2174,9 +2178,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let cardY: CGFloat = 96
 
         if activeTab == 0 {
-            // 10 compact rows x 37.6pt + 6pt = 382pt (fits 536pt cleanly with zero scroll)
+            // 11 compact rows x 37.6pt + 6pt = 419.6pt (fits 536pt cleanly with zero scroll)
             let rowH: CGFloat = 37.6
-            let cardH: CGFloat = 10 * rowH + 6
+            let cardH: CGFloat = 11 * rowH + 6
             let card = SettingsCardView(frame: NSRect(x: padX, y: cardY, width: cardW, height: cardH))
             root.addSubview(card)
 
@@ -2414,6 +2418,24 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             volVal.frame = NSRect(x: 422, y: r9 + 10, width: 42, height: 18)
             card.addSubview(volVal)
             keySoundValLabel = volVal
+            addRowDivider(in: card, yPos: r9 + rowH)
+
+            // Row 10: Pet Opacity (whole window alpha, 20%...100%)
+            let r10 = r0 + rowH * 10
+            card.addSubview(makeLabel(tr("透明度", "Opacity", "Прозрачность"), yPos: r10, rowH: rowH, width: 82))
+            let opSl = NSSlider(value: Double(s.petOpacity), minValue: 20, maxValue: 100, target: self, action: #selector(onPetOpacityChanged))
+            opSl.trackFillColor = KuroUITheme.accent
+            opSl.frame = NSRect(x: 280, y: r10 + 8.5, width: 138, height: 20)
+            card.addSubview(opSl)
+            petOpacitySlider = opSl
+
+            let opVal = NSTextField(labelWithString: "\(s.petOpacity)%")
+            opVal.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            opVal.textColor = KuroUITheme.secondaryInk
+            opVal.alignment = .right
+            opVal.frame = NSRect(x: 422, y: r10 + 10, width: 42, height: 18)
+            card.addSubview(opVal)
+            petOpacityValLabel = opVal
 
         } else if activeTab == 1 {
             // MARK: Tab 1 — Core Interaction & System Card (7 rows) + Progressive Disclosure Details Card
@@ -2847,6 +2869,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let sc = CGFloat(sl.doubleValue)
         scaleValLabel?.stringValue = "\(Int((sc * 100).rounded()))%"
         onScaleChanged?(sc)
+    }
+
+    @objc private func onPetOpacityChanged() {
+        guard let sl = petOpacitySlider else { return }
+        let pct = Int(sl.doubleValue.rounded())
+        CatSettings.shared.petOpacity = pct
+        petOpacityValLabel?.stringValue = "\(CatSettings.shared.petOpacity)%"
+        onPetOpacityChangedCallback?()
     }
 
     @objc private func onTapResetPose() {
